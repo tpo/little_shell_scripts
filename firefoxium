@@ -10,7 +10,7 @@ help() {
    echo '   --recover PATH_TO_RECOVER_FILE - recover the state saved in'
    echo '                                    the PATH_TO_RECOVER_FILE.'
    echo '                                    See'
-   echo '                                    `firefoxium_rescue_tabs --help`'
+   echo '                                    `firefoxium_save_tabs --help`'
    echo
    echo '   Depends on `firejail`.'
    echo

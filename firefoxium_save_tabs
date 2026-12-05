@@ -1,8 +1,8 @@
 #!/bin/bash
 
 help() {
-   echo 'usage: firefoxium_rescue_tabs'
-   echo '       firefoxium_rescue_tabs --help'
+   echo 'usage: firefoxium_save_tabs'
+   echo '       firefoxium_save_tabs --help'
    echo
    echo '    Let the user choose which firefoxium tabs state to'
    echo '    save under ~/tmp/browsertabs'

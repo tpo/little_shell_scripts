@@ -1,8 +1,8 @@
 #!/bin/bash
 
 help() {
-   echo 'usage: firefoxium_recover_last_tabs'
-   echo '       firefoxium_recover_last_tabs --help'
+   echo 'usage: firefoxium_load_last_tabs'
+   echo '       firefoxium_load_last_tabs --help'
    echo
    echo '    Start firefoxium with the tab set that was rescued last'
    echo

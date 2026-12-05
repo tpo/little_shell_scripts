@@ -612,7 +612,7 @@ Here's the --help for each shell script:
 	   --recover PATH_TO_RECOVER_FILE - recover the state saved in
 	                                    the PATH_TO_RECOVER_FILE.
 	                                    See
-	                                    `firefoxium_rescue_tabs --help`
+	                                    `firefoxium_save_tabs --help`
 
 	   Depends on `firejail`.
 
@@ -627,17 +627,17 @@ Here's the --help for each shell script:
 
 	   - name - name of the firejail sandbox
 
-### firefoxium_recover_last_tabs
+### firefoxium_load_last_tabs
 
-	usage: firefoxium_recover_last_tabs
-	       firefoxium_recover_last_tabs --help
+	usage: firefoxium_load_last_tabs
+	       firefoxium_load_last_tabs --help
 
 	    Start firefoxium with the tab set that was rescued last
 
-### firefoxium_rescue_tabs
+### firefoxium_save_tabs
 
-	usage: firefoxium_rescue_tabs
-	       firefoxium_rescue_tabs --help
+	usage: firefoxium_save_tabs
+	       firefoxium_save_tabs --help
 
 	    Let the user choose which firefoxium tabs state to
 	    save under ~/tmp/browsertabs
