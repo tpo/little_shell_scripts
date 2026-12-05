@@ -8,8 +8,9 @@ help() {
   echo
   echo '   * finds the last email in /var/spool/mail/<current user>'
   echo '     whose subject matches "[RECOVERY] <service description> OK!"'
+  echo '     or "[RECOVERY] Host <host>..."'
   echo '   * tags that message and all previous messages with subject'
-  echo '     "...<service description>"'
+  echo '     "...<service description> or ... <host>"'
   echo '   * then it opens the mbox in mutt for review'
   echo '   * which allows you to delete those messages with'
   echo "     ';' (apply) 'd' (delete) '\$' (expunge). Also"
@@ -62,26 +63,6 @@ awk '
   END { if (started == 1) flush() }
 ' "$mbox" > "$work_file"
 
-recovery_line=$(awk -F'\t' '$3 ~ /^\[RECOVERY\] .+ OK!\r?$/' "$work_file" | tail -n 1)
-
-[ -n "$recovery_line" ] || { echo "INFO: there is no message with subject matching '[RECOVERY] ... OK!'. Exiting." >&2; exit 4; }
-
-recovery_idx=$(    cut -f1 <<< "$recovery_line")
-recovery_msgid=$(  cut -f2 <<< "$recovery_line")
-recovery_subject=$(cut -f3 <<< "$recovery_line")
-
-[ -n "$recovery_msgid" ] || { echo "ERROR: recovery message \"$recovery_subject\" has no Message-ID header, cannot tag it" >&2; exit 5; }
-
-service=$(sed -E 's/^\[RECOVERY\] (.+) OK!\r?$/\1/' <<< "$recovery_subject")
-
-mapfile -t prev_msgids < <(
-  awk -F'\t' -v idx="$recovery_idx" -v service="$service" '
-    $1 < idx && $2 != "" && index($3, service) > 0 { print $2 }
-  ' "$work_file"
-)
-
-all_msgids=("${prev_msgids[@]}" "$recovery_msgid")
-
 escape_regex() {
   # neutralize ERE metacharacters (. [ ] * ^ $ ( ) + ? { } | \) in each raw Message-ID
   sed -E 's/[.[\*^$()+?{}|\\]/\\&/g' <<< "$1"
@@ -93,19 +74,66 @@ escape_mutt() {
   sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' <<< "$1"
 }
 
-echo "Found recovery message for '$service', tagging ${#all_msgids[@]} message(s) and opening mutt."
+tag_matches() {
+  local awk_match="$1"
+  local kind_of_check="$2"
 
-# push *prepends to the pending keystroke queue*, thus we
-# need to push the key combination to search the first tagged 
-# message *before* tagging messages
-#
-printf  '%s\n' 'push "<first-entry><search>~T\n"'           >> "$cmd_file"
+  local recovery_line=$(awk -F'\t' "$awk_match" "$work_file" | tail -n 1)
 
-for id in "${all_msgids[@]}"; do
-  id_pattern=$(escape_mutt "$(escape_regex "$id")")
-  printf 'push "<tag-pattern>~i %s<enter>"\n' "$id_pattern" >> "$cmd_file"
-done
+  if [ "$recovery_line" == "" ]; then
+    echo "INFO: there is no message with subject matching $kind_of_check with '[RECOVERY] ...!'." >&2
 
-printf 'color index brightyellow default "~T"\n'            >> "$cmd_file"
+  else
 
-mutt -f "$mbox" -e "source $cmd_file"
+    local recovery_idx=$(    cut -f1 <<< "$recovery_line")
+    local recovery_msgid=$(  cut -f2 <<< "$recovery_line")
+    local recovery_subject=$(cut -f3 <<< "$recovery_line")
+
+    local check
+
+    [ -n "$recovery_msgid" ] || { echo "ERROR: recovery message \"$recovery_subject\" has no Message-ID header, cannot tag it" >&2; exit 5; }
+
+    if [ "$kind_of_check" == "service" ]; then
+      check=$(sed -E 's/^\[RECOVERY\] (.+) OK!\r?$/\1/'         <<< "$recovery_subject")
+      check="[PROBLEM] $check "
+
+    elif [ "$kind_of_check" == "host" ]; then
+      check=$(sed -E 's/^\[RECOVERY\] Host (.+) is UP!\r?$/\1/' <<< "$recovery_subject")
+      check="[PROBLEM] Host $check "
+
+    else
+      echo "ERROR: unknown service" >&2
+      exit 6
+
+    fi
+
+    mapfile -t prev_msgids < <(
+      awk -F'\t' -v idx="$recovery_idx" -v check="$check" '
+        $1 < idx && $2 != "" && index($3, check) > 0 { print $2 }
+      ' "$work_file"
+    )
+
+    local all_msgids=("${prev_msgids[@]}" "$recovery_msgid")
+
+    echo "Found recovery message for '$check', tagging ${#all_msgids[@]} message(s) and opening mutt."
+
+    # push *prepends to the pending keystroke queue*, thus we
+    # need to push the key combination to search the first tagged
+    # message *before* tagging messages
+    #
+    printf  '%s\n' 'push "<first-entry><search>~T\n"'           >> "$cmd_file"
+
+    for id in "${all_msgids[@]}"; do
+      local id_pattern=$(escape_mutt "$(escape_regex "$id")")
+      printf 'push "<tag-pattern>~i %s<enter>"\n' "$id_pattern" >> "$cmd_file"
+    done
+
+    printf 'color index brightyellow default "~T"\n'            >> "$cmd_file"
+
+    mutt -f "$mbox" -e "source $cmd_file"
+  fi
+}
+
+tag_matches '$3 ~ /^\[RECOVERY\] .+ OK!\r?$/'         service
+tag_matches '$3 ~ /^\[RECOVERY\] Host .+ is UP!\r?$/' host
+

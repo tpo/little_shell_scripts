@@ -979,8 +979,9 @@ Here's the --help for each shell script:
 
 	   * finds the last email in /var/spool/mail/<current user>
 	     whose subject matches "[RECOVERY] <service description> OK!"
+	     or "[RECOVERY] Host <host>..."
 	   * tags that message and all previous messages with subject
-	     "...<service description>"
+	     "...<service description> or ... <host>"
 	   * then it opens the mbox in mutt for review
 	   * which allows you to delete those messages with
 	     ';' (apply) 'd' (delete) '$' (expunge). Also
