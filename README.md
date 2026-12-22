@@ -121,6 +121,42 @@ Here's the --help for each shell script:
 
 	   ATTENTION: this uses mikefarah's yq
 
+### ansible-vault_to_inline
+
+	usage: ansible-vault_to_inline.py INFILE [--vault-password-file FILE] > OUTFILE
+	       ansible-vault_to_inline.py --help
+
+	   Decrypt a fully encrypted ansible-vault YAML file and print a copy
+	   to stdout in which the variable names are plain text. Each value,
+	   including those inside nested dicts and lists, is encrypted
+	   separately as an inline `!vault` block.
+
+	   Example
+
+	       $ cat ansible/inventory/group_vars/all/shared_secrets.yml
+	       $ANSIBLE_VAULT;1.1;AES256
+	       [...]
+	       $ ansible-vault_to_inline.py ansible/inventory/group_vars/all/shared_secrets.yml
+	       secret: !vault |
+	       $ANSIBLE_VAULT;1.1;AES256
+	       [...]
+
+	   - INFILE is a fully encrypted ansible-vault YAML vars file
+
+	   - --vault-password-file FILE: file holding the vault password;
+	     if FILE is executable, it is run and its stdout is used.
+	     Falls back to $ANSIBLE_VAULT_PASSWORD_FILE, then to a prompt
+
+	   - result is written to stdout
+
+	   - variable names stay plain text, each scalar value becomes
+	     an inline "!vault |" block; nested dicts/lists are walked
+
+	   - non-string values (int, bool, float) are encrypted as strings
+	     and a warning is printed to stderr
+
+	   - comments in the original file are lost
+
 ### bash_aliases
 
 	These bash_aliases need to be called from ~/.bashrc or similar like this:

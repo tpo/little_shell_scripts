@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+
+import getpass
+import os
+import subprocess
+import sys
+
+
+def help():
+    print('usage: ansible-vault_to_inline.py INFILE [--vault-password-file FILE] > OUTFILE'        )
+    print('       ansible-vault_to_inline.py --help'                                               )
+    print(                                                                                         )
+    print('   Decrypt a fully encrypted ansible-vault YAML file and print a copy'                  )
+    print('   to stdout in which the variable names are plain text. Each value,'                   )
+    print('   including those inside nested dicts and lists, is encrypted'                         )
+    print('   separately as an inline `!vault` block.'                                             )
+    print(                                                                                         )
+    print('   Example'                                                                             )
+    print(                                                                                         )
+    print('       $ cat ansible/inventory/group_vars/all/shared_secrets.yml'                       )
+    print('       $ANSIBLE_VAULT;1.1;AES256'                                                       )
+    print('       [...]'                                                                           )
+    print('       $ ansible-vault_to_inline.py ansible/inventory/group_vars/all/shared_secrets.yml')
+    print('       secret: !vault |'                                                                )
+    print('       $ANSIBLE_VAULT;1.1;AES256'                                                       )
+    print('       [...]'                                                                           )
+    print(                                                                                         )
+    print('   - INFILE is a fully encrypted ansible-vault YAML vars file'                          )
+    print(                                                                                         )
+    print('   - --vault-password-file FILE: file holding the vault password;'                      )
+    print('     if FILE is executable, it is run and its stdout is used.'                          )
+    print('     Falls back to $ANSIBLE_VAULT_PASSWORD_FILE, then to a prompt'                      )
+    print(                                                                                         )
+    print('   - result is written to stdout'                                                       )
+    print(                                                                                         )
+    print('   - variable names stay plain text, each scalar value becomes'                         )
+    print('     an inline "!vault |" block; nested dicts/lists are walked'                         )
+    print(                                                                                         )
+    print('   - non-string values (int, bool, float) are encrypted as strings'                     )
+    print('     and a warning is printed to stderr'                                                )
+    print(                                                                                         )
+    print('   - comments in the original file are lost'                                            )
+    print(                                                                                         )
+    sys.exit(1)
+
+
+def error(msg, code):
+    sys.stderr.write(f'ERROR: {msg}\n')
+    sys.exit(code)
+
+
+def parse_args(argv):
+    if '--help' in argv:
+        help()
+    infile = None
+    password_file = os.environ.get('ANSIBLE_VAULT_PASSWORD_FILE')
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == '--vault-password-file':
+            if i + 1 >= len(argv):
+                error(f'{arg} needs an argument', 2)
+            password_file = argv[i + 1]
+            i += 2
+        elif arg.startswith('-'):
+            error(f'unknown option {arg} (see --help)', 3)
+        elif infile is None:
+            infile = arg
+            i += 1
+        else:
+            error(f'unexpected argument {arg} (see --help)', 4)
+    if infile is None:
+        error('no input file given (see --help)', 5)
+    if not os.path.isfile(infile):
+        error(f"input file '{infile}' does not exist", 6)
+    return infile, password_file
+
+
+def read_password(password_file):
+    if password_file is None:
+        return getpass.getpass('Vault password: ').encode()
+    password_file = os.path.expanduser(password_file)
+    try:
+        if os.access(password_file, os.X_OK):
+            result = subprocess.run([password_file], capture_output=True, check=True)
+            return result.stdout.strip()
+        with open(password_file, 'rb') as f:
+            return f.read().strip()
+    except (OSError, subprocess.CalledProcessError) as e:
+        error(f"could not read vault password from '{password_file}': {e}", 7)
+
+
+def main():
+    infile, password_file = parse_args(sys.argv[1:])
+
+    try:
+        import yaml
+    except ImportError:
+        error("python module 'yaml' (PyYAML) is not installed", 8)
+    try:
+        from ansible.parsing.vault import VaultLib, VaultSecret
+    except ImportError:
+        error("python module 'ansible' is not installed", 9)
+
+    vault = VaultLib([('default', VaultSecret(read_password(password_file)))])
+
+    with open(infile, 'rb') as f:
+        ciphertext = f.read()
+    try:
+        plaintext = vault.decrypt(ciphertext).decode('utf-8')
+    except Exception as e:
+        error(f"could not decrypt '{infile}': {e}", 10)
+
+    try:
+        data = yaml.safe_load(plaintext)
+    except yaml.YAMLError as e:
+        error(f'decrypted content is not valid YAML: {e}', 11)
+    if not isinstance(data, dict):
+        error('decrypted content is not a YAML mapping', 12)
+
+    class Vaulted(str):
+        pass
+
+    def vault_representer(dumper, value):
+        return dumper.represent_scalar('!vault', str(value), style='|')
+
+    yaml.SafeDumper.add_representer(Vaulted, vault_representer)
+
+    def encrypt(value):
+        text = vault.encrypt(value.encode('utf-8')).decode('ascii')
+        return text if text.endswith('\n') else text + '\n'
+
+    def walk(node, path):
+        if isinstance(node, dict):
+            return {k: walk(v, f'{path}.{k}' if path else str(k))
+                    for k, v in node.items()}
+        if isinstance(node, list):
+            return [walk(v, f'{path}[{i}]') for i, v in enumerate(node)]
+        if node is None:
+            return None
+        if isinstance(node, bool):
+            sys.stderr.write(f'WARNING: {path}: bool encrypted as string\n')
+            node = 'true' if node else 'false'
+        elif not isinstance(node, str):
+            sys.stderr.write(
+                f'WARNING: {path}: {type(node).__name__} encrypted as string\n')
+        return Vaulted(encrypt(str(node)))
+
+    sys.stdout.write(yaml.safe_dump(walk(data, ''), sort_keys=False,
+                                    default_flow_style=False,
+                                    explicit_start=True, allow_unicode=True,
+                                    width=1000))
+
+
+if __name__ == '__main__':
+    main()
